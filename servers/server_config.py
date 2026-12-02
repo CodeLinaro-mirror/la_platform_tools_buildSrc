@@ -65,6 +65,9 @@ class ServerConfig(object):
 
     REDIS_SCCACHE_IP = "34.145.83.254"
     REDIS_PORT = 443
+    # Match build_tools.py's build timeout so aborted builds cannot leave an
+    # sccache daemon running indefinitely.
+    SCCACHE_IDLE_TIMEOUT_SECONDS = "3600"
 
     def __in_gce(self):
         """Queries the magic url to determine if we are in GCE"""
@@ -94,24 +97,29 @@ class ServerConfig(object):
         self.presubmit = presubmit
         self.env = os.environ.copy()
         self.target = platform.system().lower()
-        search_dir = os.path.join(
-            AOSP_ROOT,
-            "prebuilts",
-            "android-emulator-build",
-            "common",
-            "sccache",
-            "{}-x86_64".format(self.target),
-        )
-        self.sccache = shutil.which("sccache", path=search_dir)
+        self.sccache = None
+        if self.target != "windows":
+            search_dir = os.path.join(
+                AOSP_ROOT,
+                "prebuilts",
+                "android-emulator-build",
+                "common",
+                "sccache",
+                "{}-x86_64".format(self.target),
+            )
+            self.sccache = shutil.which("sccache", path=search_dir)
 
     def get_env(self):
         return self.env
 
     def __enter__(self):
         """Configure cache, report statistics and disable crash UI."""
-        # On windows we do not want debug ui to be activated.
+        # On windows we do not want debug ui to be activated, and sccache is
+        # unused (build_tools.py skips --ccache on Windows), so avoid starting
+        # an sccache.exe daemon that can lock prebuilts on cancelled builds.
         if self.target == "windows":
             disable_debug_policy()
+            return self
 
         if self.__in_gce():
             # Use a bucket in gce. Make sure the default service account has R/W
@@ -132,8 +140,9 @@ class ServerConfig(object):
         self.env["SCCACHE_LOG"] = "info"
         self.env["SCCACHE_ERROR_LOG"] = os.path.join(self.args.dist_dir, "sccache.log")
 
-        # We will terminate sccache upon completion
-        self.env["SCCACHE_IDLE_TIMEOUT"] = "0"
+        # Terminate sccache upon completion, with a bounded idle timeout so an
+        # aborted build cannot leave a daemon running indefinitely.
+        self.env["SCCACHE_IDLE_TIMEOUT"] = ServerConfig.SCCACHE_IDLE_TIMEOUT_SECONDS
         if self.sccache:
             # This will print stats, and launch the server if needed
             run([self.sccache, "--stop-server"], self.env, "scc", AOSP_ROOT, False)
@@ -143,7 +152,7 @@ class ServerConfig(object):
 
     def __exit__(self, exc_type, exc_value, tb):
         """Report cache statistics and stop the server."""
-        if self.sccache:
+        if self.sccache and self.target != "windows":
             run([self.sccache, "--stop-server"], self.env, "scc", AOSP_ROOT, False)
 
         if self.target == "windows":
