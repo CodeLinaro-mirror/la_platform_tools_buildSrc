@@ -1,6 +1,7 @@
 """
-A utility script to find and kill processes that have open file handles or have their
-current working directory set to a specified directory or any of its subdirectories.
+A utility script to find and kill processes whose executable, open file handles,
+or current working directory are inside a specified directory or any of its
+subdirectories.
 
 This script is designed to solve issues where builds or other processes fail because
 files or directories are locked by other processes.
@@ -17,11 +18,12 @@ The script operates in two modes:
    - This mode is intended to be called from the setup and run mode.
    - It directly executes the logic to find and kill processes.
 """
+import os
 import sys
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
 
 def setup_and_run(target_dirs: List[str]) -> None:
@@ -69,23 +71,139 @@ def setup_and_run(target_dirs: List[str]) -> None:
 
         # Run the main logic in the virtual environment
         print(f"Re-running script to kill processes related to: {target_dirs}")
-        cmd = [str(python_executable), __file__]
-        for target_dir in target_dirs:
-            cmd.extend(["--target-dir", target_dir])
-        cmd.append("--run")
+        cmd = [str(python_executable), __file__, "--target-dir", *target_dirs, "--run"]
         subprocess.check_call(cmd)
+
+
+def _matching_target_dir(
+    raw_path: Optional[str], target_dirs: List[Path]
+) -> Optional[Path]:
+    """Returns the target directory containing raw_path, or None."""
+    if not raw_path:
+        return None
+    try:
+        path = Path(raw_path)
+    except (OSError, ValueError):
+        return None
+    if not path.is_absolute():
+        return None
+    try:
+        path = path.resolve()
+    except (OSError, ValueError):
+        pass
+    for target_dir in target_dirs:
+        if path == target_dir or target_dir in path.parents:
+            return target_dir
+    return None
+
+
+def _collect_protected_pids(psutil_mod) -> set:
+    """Returns current, parent, and reachable ancestor PIDs."""
+    current_pid = os.getpid()
+    protected_pids = {current_pid, os.getppid()}
+    seen = {current_pid}
+    try:
+        proc = psutil_mod.Process()
+    except (
+        AttributeError,
+        psutil_mod.NoSuchProcess,
+        psutil_mod.AccessDenied,
+        OSError,
+    ):
+        return protected_pids
+
+    while True:
+        try:
+            parent = proc.parent()
+        except (
+            AttributeError,
+            psutil_mod.NoSuchProcess,
+            psutil_mod.AccessDenied,
+            OSError,
+        ):
+            break
+        if parent is None:
+            break
+        parent_pid = parent.pid
+        if parent_pid in seen:
+            break
+        seen.add(parent_pid)
+        protected_pids.add(parent_pid)
+        proc = parent
+
+    return protected_pids
+
+
+def _match_process_reason(
+    proc, target_dirs: List[Path], psutil_mod
+) -> Optional[str]:
+    """Returns a match reason if proc uses target_dirs, else None."""
+    try:
+        exe = proc.exe()
+    except (psutil_mod.AccessDenied, OSError, ValueError):
+        exe = None
+    target_dir = _matching_target_dir(exe, target_dirs)
+    if target_dir is not None:
+        return f"with executable: {exe} in {target_dir}"
+
+    try:
+        cwd = proc.cwd()
+    except (psutil_mod.AccessDenied, OSError, ValueError):
+        cwd = None
+    target_dir = _matching_target_dir(cwd, target_dirs)
+    if target_dir is not None:
+        return f"with CWD: {cwd} in {target_dir}"
+
+    try:
+        open_files = proc.open_files()
+    except (psutil_mod.AccessDenied, OSError, ValueError):
+        open_files = ()
+    for file in open_files:
+        target_dir = _matching_target_dir(file.path, target_dirs)
+        if target_dir is not None:
+            return f"holding handle on {file.path}"
+
+    return None
+
+
+def _kill_process(proc, reason: str, psutil_mod) -> None:
+    """Logs and terminates proc, surfacing AccessDenied failures in logs."""
+    name = proc.name()
+    print(f"Killing process {name} ({proc.pid}) {reason}")
+    try:
+        proc.kill()
+    except psutil_mod.AccessDenied as err:
+        print(f"Failed to kill process {name} ({proc.pid}): {err}")
+
+
+def _inspect_and_kill_process(
+    proc, protected_pids: set, target_dirs: List[Path], psutil_mod
+) -> None:
+    """Inspects a single process and terminates it if it matches target_dirs."""
+    try:
+        if proc.pid in protected_pids or not proc.is_running():
+            return
+        reason = _match_process_reason(proc, target_dirs, psutil_mod)
+        if reason is not None:
+            _kill_process(proc, reason, psutil_mod)
+    except (psutil_mod.NoSuchProcess, psutil_mod.AccessDenied):
+        # NoSuchProcess is raised if the process terminates during
+        # inspection; AccessDenied is raised if we cannot inspect it.
+        return
 
 
 def find_and_kill_processes(target_dir_strs: List[str]) -> None:
     """
-    Finds and kills all processes that have a file handle open in the given
-    directories or any of their subdirectories.
+    Finds and kills all processes whose executable, current working directory,
+    or open file handles are within any of the given directories or their
+    subdirectories.
 
-    It iterates through all running processes and checks two conditions:
-    1. If the process's current working directory is within any of the target directories.
-    2. If the process has any file open that is within any of the target directories.
+    It iterates through all running processes and checks three conditions:
+    1. If the process's executable path is within any of the target directories.
+    2. If the process's current working directory is within any of the target directories.
+    3. If the process has any file open that is within any of the target directories.
 
-    If either condition is met, the process is terminated.
+    If any condition is met, the process is terminated.
 
     Args:
         target_dir_strs: A list of directory paths to scan.
@@ -93,51 +211,10 @@ def find_and_kill_processes(target_dir_strs: List[str]) -> None:
     import psutil
 
     target_dirs = [Path(d).resolve() for d in target_dir_strs]
+    protected_pids = _collect_protected_pids(psutil)
 
     for proc in psutil.process_iter(["pid", "name"]):
-        try:
-            # Check if the process's current working directory is in a target directory.
-            if proc.is_running():
-                cwd = Path(proc.cwd())
-                if cwd.is_absolute():
-                    for target_dir in target_dirs:
-                        if cwd == target_dir or target_dir in cwd.parents:
-                            print(
-                                f"Killing process {proc.name()} ({proc.pid}) with CWD: {cwd} in {target_dir}"
-                            )
-                            proc.kill()
-                            # Once killed, move to the next process.
-                            # Further checks on this process will fail and fall through
-                            # to the NoSuchProcess exception handler.
-                            break
-
-            # Check if the process has any open files in a target directory.
-            # This will raise NoSuchProcess if the process was killed in the CWD check.
-            for file in proc.open_files():
-                try:
-                    file_path = Path(file.path)
-                    if file_path.is_absolute():
-                        for target_dir in target_dirs:
-                            if (
-                                file_path == target_dir
-                                or target_dir in file_path.parents
-                            ):
-                                print(
-                                    f"Killing process {proc.name()} ({proc.pid}) holding handle on {file.path}"
-                                )
-                                proc.kill()
-                                # Raise an exception to break out of all loops for this process
-                                # and move to the next one.
-                                raise psutil.NoSuchProcess(proc.pid, proc.name())
-                except (OSError, ValueError):
-                    # Some special file paths (e.g., '[eventpoll]') can cause errors, so we ignore them.
-                    continue
-
-        except (psutil.NoSuchProcess, psutil.AccessDenied):
-            # NoSuchProcess is raised if the process is killed or terminates
-            # during inspection. AccessDenied is raised if we don't have
-            # permission to inspect the process. In either case, we move on.
-            continue
+        _inspect_and_kill_process(proc, protected_pids, target_dirs, psutil)
 
 
 def main():
@@ -156,6 +233,7 @@ def main():
     parser.add_argument(
         "--target-dir",
         required=True,
+        action="extend",
         nargs="+",
         help="One or more directories to scan for open handles.",
     )
