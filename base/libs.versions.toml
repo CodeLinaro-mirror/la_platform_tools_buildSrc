@@ -14,19 +14,17 @@ kotlinCoroutines = "1.10.2"
 # Minimum supported KGP version (also used to compile AGP itself against KGP APIs)
 kotlin = "2.2.10"
 # Default KGP version recommended by AGP (published via Gradle 'prefer' constraint)
-defaultKgp = "2.4.20"
-kotlinForAgpBuild = "2.4.20"
+defaultKgp = "2.5.0"
+kotlinForAgpBuild = "2.5.0"
 jetifier = "1.0.0-beta10"
-protobuf = "3.25.9"
+protobuf = "4.33.6"
 protoCompiler = "3.25.5"
 jacoco = "0.8.16"
-googleApiServices = "v1-rev82-1.22.0"
 junitPlatform = "1.13.3"
 
 [libraries]
 
 
-antlr4 = "org.antlr:antlr4:4.5.3"
 apache-commons-io = "commons-io:commons-io:2.22.0"
 apache-commons-lang = "org.apache.commons:commons-lang3:3.21.0"
 apache-compress = "org.apache.commons:commons-compress:1.27.1"
@@ -64,23 +62,21 @@ com-android-tools-repository = { module = "com.android.tools:repository", versio
 com-android-tools-sdklib = { module = "com.android.tools:sdklib", version.ref = "base" }
 com-android-tools-sdkCommon = { module = "com.android.tools:sdk-common", version.ref = "base" }
 com-android-zipflinger = { module = "com.android:zipflinger", version.ref = "build" }
-dokka-core = "org.jetbrains.dokka:dokka-core:2.2.0"
+dokka-core = "org.jetbrains.dokka:dokka-core:2.3.0"
 
 flatbuffers = "com.google.flatbuffers:flatbuffers-java:25.2.10"
 grpc-testing = { module = "io.grpc:grpc-testing", version.ref = "grpc" }
 gson = "com.google.code.gson:gson:2.15.0"
 guava = { module = "com.google.guava:guava", version.ref = "guava" }
-intellij-annotations = "org.jetbrains:annotations:13.0"
-javawriter = "com.squareup:javawriter:2.5.0"
-jcommander = "com.beust:jcommander:1.78"
 javapoet = "com.squareup:javapoet:1.13.0"
 jaxb-runtime = { module = "org.glassfish.jaxb:jaxb-runtime", version.ref = "jaxb" }
-javax-inject = "javax.inject:javax.inject:1"
 jimfs = "com.google.jimfs:jimfs:1.1"
 jopt = "net.sf.jopt-simple:jopt-simple:4.9"
 juniversalchardet = "com.googlecode.juniversalchardet:juniversalchardet:1.0.3"
-gradle-tooling-api = "org.gradle:gradle-tooling-api:9.8.2"
+gradle-idea-ext = "gradle.plugin.org.jetbrains.gradle.plugin.idea-ext:gradle-idea-ext:1.4.1"
+gradle-tooling-api = "org.gradle:gradle-tooling-api:9.9.3"
 kotlin-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinCoroutines" }
+kotlinx-cli-jvm = "org.jetbrains.kotlinx:kotlinx-cli-jvm:0.3.1"
 
 # Kotlin dependencies used to compile and build the Android Gradle plugin itself
 kotlin-gradle-plugin-forAgpBuild = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlinForAgpBuild" }
@@ -121,7 +117,7 @@ jacoco-report = { module = "org.jacoco:org.jacoco.report", version.ref = "jacoco
 # Include test dependencies here as well, so that we take them into
 # consideration when computing version numbers.
 equalsverifier = "nl.jqno.equalsverifier:equalsverifier:3.15.6"
-google-api-client = "com.google.api-client:google-api-client:1.35.2"
+google-api-client = "com.google.api-client:google-api-client:2.7.2"
 google-storage-client = "com.google.apis:google-api-services-storage:v1-rev20230301-2.0.0"
 google-testing-client = "com.google.apis:google-api-services-testing:v1-rev20250327-2.0.0"
 google-toolresults-client = "com.google.apis:google-api-services-toolresults:v1beta3-rev20230410-2.0.0"
@@ -132,7 +128,8 @@ junit-platform-engine = { module = "org.junit.platform:junit-platform-engine", v
 junit-platform-reporting = { module = "org.junit.platform:junit-platform-reporting", version.ref = "junitPlatform" }
 mockito-core = "org.mockito:mockito-core:5.20.0"
 mockito-kotlin = "org.mockito.kotlin:mockito-kotlin:5.4.0"
+slf4j-simple = "org.slf4j:slf4j-simple:1.7.2"
 smali-dexlib = "com.android.tools.smali:smali-dexlib2:3.0.9"
 truth = "com.google.truth:truth:0.44"
-tink = "com.google.crypto.tink:tink:1.15.0"
+tink = "com.google.crypto.tink:tink:1.24.0"
 android-test-result-proto = { module = "com.android.tools.androidtest:test-result-proto", version.ref = "build" }

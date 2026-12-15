@@ -35,6 +35,8 @@ import org.gradle.api.tasks.options.Option;
 import org.gradle.workers.WorkerExecutor;
 import javax.inject.Inject;
 import java.io.File;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -47,6 +49,10 @@ import java.util.Optional;
 
  To run manually:
  ./gradlew :base:gradle-api:checkApiCompatibility --current-version="<VERSION>" --reference-version="<VERSION>"
+
+ Intended changes that metalava reports as breaking (e.g. a new abstract member on an interface that only AGP
+ implements) are recorded in previous-gradle-apis/compatibility-baseline.txt. To update it, run:
+ ./gradlew :base:gradle-api:updateApiCompatibilityBaseline
  **/
 public abstract class CheckApiCompatibilityTask extends DefaultTask {
     @CompileClasspath
@@ -77,6 +83,18 @@ public abstract class CheckApiCompatibilityTask extends DefaultTask {
     @org.gradle.api.tasks.Optional
     @Option(option = "reference-version", description = "The reference AGP version to check compatibility against")
     public abstract Property<String> getReferenceVersion();
+
+    /** Whether to rewrite the baseline file with the current issues instead of failing on them. */
+    @Input
+    public abstract Property<Boolean> getUpdateBaseline();
+
+    /** Path of the task that updates the baseline, used in the error message. */
+    @Input
+    public abstract Property<String> getUpdateBaselineTaskPath();
+
+    private File getBaselineFile() {
+        return getPreviousApisDirectory().get().file(BASELINE_FILE_NAME).getAsFile();
+    }
 
     @TaskAction
     public void exec() {
@@ -128,9 +146,26 @@ public abstract class CheckApiCompatibilityTask extends DefaultTask {
         }
 
         Boolean allowBreakingChanges = shouldAllowBreakingChanges(currentVersion, referenceVersion);
+
+        // @Incubating APIs may change between minor versions, so remove them from both
+        // signature files before comparing, while retaining reference @Incubating APIs
+        // that were promoted unchanged to stable in the current API.
+        File stableCurrentApiFile = new File(getTemporaryDir(), "current-stable.txt");
+        File stableReferenceApiFile = new File(getTemporaryDir(), "reference-stable.txt");
+        try {
+            IncubatingApiFilter.removeIncubatingApis(
+                    currentApiSignatureFile.toPath(), stableCurrentApiFile.toPath());
+            IncubatingApiFilter.filterReferenceApis(
+                    referenceApiSignatureFile.toPath(),
+                    stableCurrentApiFile.toPath(),
+                    stableReferenceApiFile.toPath());
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+
         List<String> args = getCompatibilityArguments(
-                currentApiSignatureFile.getPath(),
-                referenceApiSignatureFile.getPath(),
+                stableCurrentApiFile.getPath(),
+                stableReferenceApiFile.getPath(),
                 allowBreakingChanges
         );
 
@@ -139,7 +174,7 @@ public abstract class CheckApiCompatibilityTask extends DefaultTask {
                 params -> {
                     params.getArgs().set(args);
                     params.getMetalavaClasspath().set(getMetalavaClasspath());
-                    params.getK2UastEnabled().set(true);
+                    params.getIgnoreExitValue().set(getUpdateBaseline());
                 }
         );
     }
@@ -162,16 +197,30 @@ public abstract class CheckApiCompatibilityTask extends DefaultTask {
                 referenceVersionFilePath,
                 "--warnings-as-errors",
                 "--error-message:compatibility:released",
-                CompatibilityCheckError
+                getCompatibilityCheckError()
         );
 
         if (allowBreakingChanges) {
             args.add("--hide-category");
             args.add("Compatibility");
+        } else if (getUpdateBaseline().get()) {
+            args.add("--update-baseline:compatibility:released");
+            args.add(getBaselineFile().getPath());
+        } else if (getBaselineFile().exists()) {
+            args.add("--baseline:compatibility:released");
+            args.add(getBaselineFile().getPath());
         }
 
         return args;
     }
 
-    String CompatibilityCheckError = "Your change has API compatibility issues between minor versions of AGP.";
+    private String getCompatibilityCheckError() {
+        return "Your change has API compatibility issues between minor versions of AGP.\n"
+                + "If the change is intended:\n"
+                + "  - For a type that users implement or extend, add a default implementation to new members.\n"
+                + "  - For a type that only AGP implements, record the change in the baseline by running\n"
+                + "    ./gradlew " + getUpdateBaselineTaskPath().get();
+    }
+
+    static final String BASELINE_FILE_NAME = "compatibility-baseline.txt";
 }

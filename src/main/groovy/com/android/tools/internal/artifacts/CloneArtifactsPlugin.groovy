@@ -46,7 +46,7 @@ class CloneArtifactsPlugin implements Plugin<Project> {
                 it.repository = project.objects.directoryProperty()
                 it.repository.set(
                         project.layout.projectDirectory.dir(
-                        extension.repository))
+                        project.provider { extension.repository }))
             }
 
             cloneArtifacts.dependsOn downloadArtifactsTask

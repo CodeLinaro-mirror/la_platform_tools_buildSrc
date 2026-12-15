@@ -80,7 +80,14 @@ public abstract class GenerateOldApisTask extends DefaultTask {
 
     @TaskAction
     public void generateApi() throws IOException {
-        FileUtils.cleanDirectory(getOutputDirectory().get().getAsFile());
+        // Only delete the signature files of previous versions, other files in the directory
+        // (e.g. the compatibility baseline) must be kept.
+        File[] existingFiles = Objects.requireNonNull(getOutputDirectory().get().getAsFile().listFiles());
+        for (File file : existingFiles) {
+            if (AgpVersion.parseFileNameOrNull(file.getName()) != null) {
+                FileUtils.delete(file);
+            }
+        }
         String groupId = getGroupId().get();
         String artifactId = getArtifactId().get();
         File prebuiltsDir = getPrebuiltsDirectory().get().getAsFile();
@@ -106,7 +113,7 @@ public abstract class GenerateOldApisTask extends DefaultTask {
                     "DeprecationMismatch",
                     "--source-path",
                     TaskUtils.asArg(getSources(getProject(), sourceJar, sourcesJarFileName)),
-                    "--format=v4",
+                    "--format=4.0",
                     "--warnings-as-errors",
                     "--jdk-home",
                     TaskUtils.asArg(getJdkHome()),
@@ -122,7 +129,6 @@ public abstract class GenerateOldApisTask extends DefaultTask {
                     params -> {
                         params.getArgs().set(args);
                         params.getMetalavaClasspath().set(getMetalavaClasspath());
-                        params.getK2UastEnabled().set(true);
                     }
             );
         });

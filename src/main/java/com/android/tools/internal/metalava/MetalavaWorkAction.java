@@ -39,7 +39,11 @@ public abstract class MetalavaWorkAction implements WorkAction<MetalavaWorkActio
     interface MetalavaParams extends WorkParameters {
         ListProperty<String> getArgs();
         SetProperty<File> getMetalavaClasspath();
-        Property<Boolean> getK2UastEnabled();
+        /**
+         * Whether a non-zero exit code is not a failure. Used when updating baselines, as
+         * metalava writes the baseline but still exits with an error for compatibility issues.
+         */
+        Property<Boolean> getIgnoreExitValue();
     }
 
     @Inject
@@ -49,9 +53,7 @@ public abstract class MetalavaWorkAction implements WorkAction<MetalavaWorkActio
     public void execute() {
         ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
         List<String> args = new ArrayList<>(getParameters().getArgs().get());
-        if (getParameters().getK2UastEnabled().get()) {
-            args.add("--Xuse-k2-uast");
-        }
+        boolean ignoreExitValue = getParameters().getIgnoreExitValue().getOrElse(false);
         try {
             getExecOperations().javaexec(spec -> {
                 // Intellij core reflects into java.util.ResourceBundle
@@ -64,7 +66,11 @@ public abstract class MetalavaWorkAction implements WorkAction<MetalavaWorkActio
                 spec.args(args);
                 spec.setStandardOutput(outputStream);
                 spec.setErrorOutput(outputStream);
+                spec.setIgnoreExitValue(ignoreExitValue);
             });
+            if (ignoreExitValue) {
+                System.out.println(outputStream.toString(StandardCharsets.UTF_8));
+            }
         } catch (Exception e) {
             System.err.println(outputStream.toString(StandardCharsets.UTF_8));
             throw new RuntimeException("Failed to run metalava.", e);

@@ -13,6 +13,7 @@ filegroup(
         "src/main/java/com/android/tools/internal/metalava/*.java",
         "src/main/java/com/android/tools/internal/testing/*.java",
         "src/test/java/com/android/tools/internal/artifacts/*.java",
+        "src/test/java/com/android/tools/internal/metalava/*.java",
         "src/test/java/com/android/tools/internal/testing/*.java",
         "src/**/*.groovy",
         "src/**/*.kt",

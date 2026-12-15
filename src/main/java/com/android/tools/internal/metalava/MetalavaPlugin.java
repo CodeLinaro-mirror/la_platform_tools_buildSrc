@@ -16,6 +16,7 @@
 
 package com.android.tools.internal.metalava;
 
+import org.gradle.api.Action;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
@@ -38,7 +39,7 @@ import java.io.File;
 
 public class MetalavaPlugin implements Plugin<Project> {
 
-    private static final String METALAVA_MAVEN = "com.android.tools.metalava:metalava:1.0.0-alpha14";
+    private static final String METALAVA_MAVEN = "com.android.tools.metalava:metalava:1.0.0-alpha16";
     protected static final String API_LEVELS_FILE = "apiLevels.json";
 
     @Override
@@ -92,7 +93,8 @@ public class MetalavaPlugin implements Plugin<Project> {
 
             Provider<Directory> generateApiOutput = generateApi.flatMap(GenerateApiTask::getOutputDirectory);
 
-            TaskProvider<CheckApiCompatibilityTask> checkApiCompat = tasks.register("checkApiCompatibility", CheckApiCompatibilityTask.class, task -> {
+            String updateBaselineTaskPath = project.getPath() + ":updateApiCompatibilityBaseline";
+            Action<CheckApiCompatibilityTask> configureCheckApiCompat = task -> {
                 task.getClasspath().from(main.getCompileClasspath());
                 task.getClasspath().disallowChanges();
                 task.getMetalavaClasspath().from(metalavaClasspath);
@@ -103,6 +105,22 @@ public class MetalavaPlugin implements Plugin<Project> {
                 task.getInputDirectory().disallowChanges();
                 task.getPreviousApisDirectory().set(project.getLayout().getProjectDirectory().dir("previous-gradle-apis"));
                 task.getPreviousApisDirectory().disallowChanges();
+                task.getUpdateBaselineTaskPath().set(updateBaselineTaskPath);
+                task.getUpdateBaselineTaskPath().disallowChanges();
+            };
+
+            TaskProvider<CheckApiCompatibilityTask> checkApiCompat = tasks.register("checkApiCompatibility", CheckApiCompatibilityTask.class, task -> {
+                configureCheckApiCompat.execute(task);
+                task.getUpdateBaseline().set(false);
+                task.getUpdateBaseline().disallowChanges();
+            });
+
+            tasks.register("updateApiCompatibilityBaseline", CheckApiCompatibilityTask.class, task -> {
+                configureCheckApiCompat.execute(task);
+                task.getUpdateBaseline().set(true);
+                task.getUpdateBaseline().disallowChanges();
+                // Writes to the source tree, so never consider it up to date.
+                task.getOutputs().upToDateWhen(t -> false);
             });
 
             // new outgoing variant for the metalava generated API metadata json files

@@ -21,6 +21,12 @@ sourcesJar {
 }
 
 project.plugins.withId("com.google.protobuf") {
+    // Compile protoc-generated GeneratedMessageV3 classes against the matching protobuf-java
+    // version on compileClasspath only (without affecting runtimeClasspath or published POMs),
+    // avoiding Protobuf-4-only bridge methods that fail JVM verification on Protobuf 3.x runtimes.
+    project.configurations.named("compileClasspath").configure {
+        resolutionStrategy.force("com.google.protobuf:protobuf-java:${libs.versions.protoCompiler.get()}")
+    }
     project.protobuf {
         generateProtoTasks {
             ofSourceSet('main').each { generateProtoTask ->

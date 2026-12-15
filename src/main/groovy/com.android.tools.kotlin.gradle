@@ -24,8 +24,8 @@ if (OperatingSystem.current().isWindows()) {
 tasks.withType(KotlinCompile).configureEach {
     kotlinOptions {
         jvmTarget = "17"
-        apiVersion = "2.0"
-        languageVersion = "2.0"
+        apiVersion = "2.2"
+        languageVersion = "2.2"
         freeCompilerArgs = ((freeCompilerArgs + ["-Xjvm-default=all-compatibility", "-Xsam-conversions=class"]) as Set) as List
     }
 }
