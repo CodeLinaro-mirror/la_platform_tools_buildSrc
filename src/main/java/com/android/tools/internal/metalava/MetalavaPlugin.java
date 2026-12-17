@@ -140,15 +140,19 @@ public class MetalavaPlugin implements Plugin<Project> {
             });
 
             tasks.register("generateApiReleaseNotes", GenerateApiReleaseNotes.class, task -> {
+                task.getModuleName().set(project.getName());
+                task.getModuleName().disallowChanges();
                 task.getInputDirectory().set(generateApiOutput);
                 task.getInputDirectory().disallowChanges();
-                task.getOldApiFiles().from(project.getLayout().getProjectDirectory().dir("previous-gradle-apis").getAsFileTree());
-                task.getOldApiFiles().disallowChanges();
+                task.getPreviousApisDirectory().set(project.getLayout().getProjectDirectory().dir("previous-gradle-apis"));
+                task.getPreviousApisDirectory().disallowChanges();
                 task.getOutputDirectory().set(project.getLayout().getBuildDirectory().dir("metalava/reports"));
                 task.getOutputDirectory().disallowChanges();
                 task.getAgpBuildVersion().set(buildVersion);
                 task.getAgpBuildVersion().disallowChanges();
             });
+
+            registerAggregateReleaseNotesTask(project, buildVersion, generateApiOutput);
 
             tasks.register("distMetalavaApiZip", Zip.class, task -> {
                 task.from(generateApiOutput, copySpec -> copySpec.rename(path -> "current/" + path));
@@ -182,5 +186,47 @@ public class MetalavaPlugin implements Plugin<Project> {
                 task.getJvmArgumentProviders().add(metalavaCurrentTxtInput);
             });
         });
+    }
+
+    private static void registerAggregateReleaseNotesTask(
+            Project project, String buildVersion, Provider<Directory> generateApiOutput) {
+        Project rootProject = project.getRootProject();
+        TaskProvider<GenerateAllApiReleaseNotes> aggregateTask;
+        if (rootProject.getTasks().getNames().contains("generateAllApiReleaseNotes")) {
+            aggregateTask =
+                    rootProject
+                            .getTasks()
+                            .named("generateAllApiReleaseNotes", GenerateAllApiReleaseNotes.class);
+        } else {
+            aggregateTask =
+                    rootProject
+                            .getTasks()
+                            .register(
+                                    "generateAllApiReleaseNotes",
+                                    GenerateAllApiReleaseNotes.class,
+                                    task -> {
+                                        task.getAgpBuildVersion().set(buildVersion);
+                                        task.getAgpBuildVersion().disallowChanges();
+                                        task.getOutputDirectory()
+                                                .set(
+                                                        rootProject
+                                                                .getLayout()
+                                                                .getBuildDirectory()
+                                                                .dir("metalava/reports"));
+                                        task.getOutputDirectory().disallowChanges();
+                                    });
+        }
+        GenerateAllApiReleaseNotes.ModuleApiInputs moduleInputs =
+                project.getObjects()
+                        .newInstance(GenerateAllApiReleaseNotes.ModuleApiInputs.class);
+        moduleInputs.getModuleName().set(project.getName());
+        moduleInputs.getModuleName().disallowChanges();
+        moduleInputs.getInputDirectory().set(generateApiOutput);
+        moduleInputs.getInputDirectory().disallowChanges();
+        moduleInputs
+                .getPreviousApisDirectory()
+                .set(project.getLayout().getProjectDirectory().dir("previous-gradle-apis"));
+        moduleInputs.getPreviousApisDirectory().disallowChanges();
+        aggregateTask.configure(task -> task.getModules().add(moduleInputs));
     }
 }
